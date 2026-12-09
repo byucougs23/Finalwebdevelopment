@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pizza Run</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 2rem 1rem; background: blanchedalmond; color: #4a3022; font-family: Georgia, "Times New Roman", serif; text-align: center; }
+    main { width: min(760px, 100%); margin: auto; }
+    h1 { margin: 0 0 .35rem; color: #8b2e1c; }
+    p { margin: .3rem 0 1rem; }
+    .game-wrap { position: relative; overflow: hidden; border: 4px solid #8b2e1c; border-radius: 16px; background: #f7d88b; box-shadow: 0 8px 22px #4a302222; }
+    canvas { display: block; width: 100%; height: auto; touch-action: manipulation; }
+    .hud { position: absolute; inset: 12px 14px auto; display: flex; justify-content: space-between; pointer-events: none; font: bold 1rem Arial, sans-serif; color: #4a3022; text-shadow: 0 1px #fff8; }
+    .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; background: #fff5dfbb; }
+    .card { max-width: 360px; padding: 1.2rem 1.5rem; border: 2px solid #8b2e1c; border-radius: 14px; background: #fffaf0; }
+    .card h2 { margin: 0 0 .4rem; color: #8b2e1c; }
+    button { border: 0; border-radius: 8px; padding: .7rem 1.2rem; background: #8b2e1c; color: blanchedalmond; font-size: 1rem; font-weight: bold; cursor: pointer; }
+    button:hover { background: #6f2417; }
+    .hidden { display: none; }
+    .back { display: inline-block; margin-top: 1rem; color: #8b2e1c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pizza Run</h1>
+    <p>Flap your basil wings and weave between the New York skyscrapers. Press <strong>Space</strong>, click, or tap.</p>
+    <div class="game-wrap">
+      <canvas id="game" width="720" height="460" aria-label="Pizza flying game"></canvas>
+      <div class="hud"><span id="score">Score: 0</span><span>Best: <span id="best">0</span></span></div>
+      <div class="overlay" id="overlay">
+        <div class="card"><h2 id="message">Ready to fly?</h2><p id="help">Dodge the open mouths and see how many you can pass.</p><button id="start">Start game</button></div>
+      </div>
+    </div>
+    <a class="back" href="index.html">Back to the resume page</a>
+    
+    <a class="back" href="fromscratch.html">Back to the pizza page</a>
+  </main>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const scoreText = document.getElementById('score');
+  const bestText = document.getElementById('best');
+  const bestKey = 'pizzaRunBest';
+  let best = Number(localStorage.getItem(bestKey)) || 0;
+  bestText.textContent = best;
+  let pizza, buildings, score, running, lastTime, spawnTimer, sceneTime = 0;
+  const gravity = 1150;
+  const gap = 160;
+
+  function reset() {
+    pizza = { x: 155, y: canvas.height / 2, vy: 0, r: 19 };
+    buildings = []; score = 0; spawnTimer = 0; lastTime = 0; running = true;
+    scoreText.textContent = 'Score: 0'; overlay.classList.add('hidden');
+    requestAnimationFrame(frame);
+  }
+  function flap() { if (running) pizza.vy = -390; }
+  function endGame() {
+    running = false;
+    if (score > best) { best = score; localStorage.setItem(bestKey, best); bestText.textContent = best; }
+    document.getElementById('message').textContent = 'A close call in the city!';
+    document.getElementById('help').textContent = `You flew past ${score} ${score === 1 ? 'skyscraper' : 'skyscrapers'}.`;
+    document.getElementById('start').textContent = 'Play again';
+    overlay.classList.remove('hidden');
+  }
+  function drawPizza() {
+    ctx.save(); ctx.translate(pizza.x, pizza.y); ctx.rotate(Math.max(-.35, Math.min(.5, pizza.vy / 900)));
+    // Basil leaves flap like little wings.
+    const flap = Math.sin(sceneTime * 17) * .38;
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.scale(side, 1); ctx.rotate(-flap);
+      ctx.fillStyle = '#32734a'; ctx.beginPath(); ctx.moveTo(-9, -2); ctx.quadraticCurveTo(-30, -20, -36, -4); ctx.quadraticCurveTo(-27, 8, -9, 3); ctx.fill();
+      ctx.strokeStyle = '#b6d487'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-11, 1); ctx.quadraticCurveTo(-25, -3, -33, -4); ctx.stroke(); ctx.restore();
+    }
+    ctx.shadowColor = '#8a3a1c88'; ctx.shadowBlur = 8;
+    ctx.fillStyle = '#b56a2a'; ctx.beginPath(); ctx.arc(0, 0, pizza.r + 4, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0; ctx.fillStyle = '#f3c84b'; ctx.beginPath(); ctx.arc(0, 0, pizza.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff0a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, pizza.r - 3, -.4, 2.7); ctx.stroke();
+    for (const [x,y] of [[-7,-7],[7,-4],[-3,7],[8,8]]) { ctx.fillStyle='#b94327'; ctx.beginPath(); ctx.arc(x,y,3.2,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#f5a34d'; ctx.beginPath(); ctx.arc(x-1,y-1,1,0,Math.PI*2); ctx.fill(); }
+    ctx.restore();
+  }
+  function drawBuilding(g, topPart) {
+    const x = g.x - 43, w = 86, y = topPart ? 0 : g.bottom, h = topPart ? g.top : canvas.height - g.bottom;
+    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    grad.addColorStop(0, '#263b59'); grad.addColorStop(.5, '#42627b'); grad.addColorStop(1, '#20334f');
+    ctx.fillStyle = grad; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#d9a55e'; ctx.fillRect(x - 5, topPart ? g.top - 8 : g.bottom, w + 10, 8);
+    // Deco setbacks and a small rooftop crown.
+    if (topPart) { ctx.fillStyle='#304a66'; ctx.fillRect(x+12, Math.max(0,g.top-30), w-24, 24); ctx.fillStyle='#e8c27b'; ctx.fillRect(x+37, Math.max(0,g.top-48), 12, 20); }
+    for (let wy = y + (topPart ? 16 : 14); wy + 9 < y + h - 5; wy += 22) {
+      for (let wx = x + 10; wx < x + w - 7; wx += 20) {
+        ctx.fillStyle = '#f2c875';
+        ctx.fillRect(wx, wy, 9, 11);
+        ctx.fillStyle='#1d304a'; ctx.fillRect(wx+3, wy, 1, 11);
+      }
+    }
+    ctx.strokeStyle='#d9a55e'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x+5,topPart?g.top-8:g.bottom+8); ctx.lineTo(x+w-5,topPart?g.top-8:g.bottom+8); ctx.stroke();
+  }
+  function drawBuildingPair(g) { drawBuilding(g, true); drawBuilding(g, false); }
+  function drawScene() {
+    const sky = ctx.createLinearGradient(0,0,0,canvas.height); sky.addColorStop(0,'#e99a79'); sky.addColorStop(.55,'#f6cb89'); sky.addColorStop(1,'#f8dfa5');
+    ctx.fillStyle=sky; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#ffe2a0'; ctx.beginPath(); ctx.arc(575,105, forty(),0,Math.PI*2); ctx.fill();
+    // Far skyline: narrow, muted silhouettes with no bright windows.
+    ctx.fillStyle='#665b68';
+    for(let x=0;x<canvas.width;x+=37){
+      const h=48+(x*13%72), w=25+(x%3)*3, base=canvas.height-12;
+      ctx.fillRect(x,base-h,w,h);
+      if(x%4===0){ctx.fillRect(x+8,base-h-13,9,13);ctx.fillRect(x+12,base-h-20,2,7);}
+      if(x%5===0){ctx.beginPath();ctx.moveTo(x,base-h);ctx.lineTo(x+w/2,base-h-8);ctx.lineTo(x+w,base-h);ctx.fill();}
+    }
+    // Mid-distance buildings are still darker and smaller than the playable obstacles.
+    ctx.fillStyle='#465061';
+    for(let x=0;x<canvas.width;x+=82){
+      const h=88+(Math.floor(x/82)%3)*18, w=54;
+      ctx.fillRect(x,canvas.height-12-h,w,h);
+      ctx.fillStyle='#555c6a';ctx.fillRect(x+9,canvas.height-12-h-9,w-18,9);
+      ctx.fillStyle='#76808a';
+      for(let wy=canvas.height-12-h+16;wy<canvas.height-20;wy+=25)
+        for(let wx=x+10;wx<x+w-5;wx+=17)ctx.fillRect(wx,wy,5,7);
+      ctx.fillStyle='#465061';
+    }
+    ctx.fillStyle='#38495e';ctx.fillRect(0,canvas.height-12,canvas.width,12);
+  }
+  function forty(){ return 40; }
+  function frame(time) {
+    if (!running) return;
+    const dt = Math.min((time - (lastTime || time)) / 1000, .035); lastTime = time;
+    sceneTime += dt; drawScene();
+    pizza.vy += gravity * dt; pizza.y += pizza.vy * dt;
+    spawnTimer += dt;
+    if (spawnTimer > 1.65) { const top = 55 + Math.random() * 115; buildings.push({x:canvas.width+45, top, bottom:top+gap, passed:false}); spawnTimer=0; }
+    for (const g of buildings) {
+      g.x -= 205 * dt; drawBuildingPair(g);
+      if (!g.passed && g.x + 43 < pizza.x) { g.passed=true; score++; scoreText.textContent=`Score: ${score}`; }
+      if (pizza.x + pizza.r > g.x-43 && pizza.x-pizza.r < g.x+43 && (pizza.y-pizza.r < g.top || pizza.y+pizza.r > g.bottom)) return endGame();
+    }
+    buildings = buildings.filter(g => g.x > -55);
+    drawPizza();
+    if (pizza.y - pizza.r < 0 || pizza.y + pizza.r > canvas.height) return endGame();
+    requestAnimationFrame(frame);
+  }
+  document.getElementById('start').addEventListener('click', reset);
+  canvas.addEventListener('pointerdown', flap);
+  window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!running && overlay.classList.contains('hidden') === false) reset(); else flap(); } });
+})();
+</script>
+</body>
+</html>
